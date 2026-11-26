@@ -573,7 +573,7 @@ function viewDetail(id){
   if (!ev) return viewToday();
   const st = statusOf(ev);
   const stream = st.act && SNAP.streams[st.act.id];
-  let h = `<a class="back" href="#${st.s==='done'?'woche':'heute'}">‹ Zurück</a>`;
+  let h = `<a class="back" href="${typeof BACK !== 'undefined' && BACK.hash ? BACK.hash : '#heute'}">‹ Zurück</a>`;
   h += `<div style="display:flex;flex-direction:column;gap:8px"><div class="row" style="justify-content:flex-start;gap:8px"><span class="tag" style="background:var(--card)">${esc(ev.cat.name)} · ${mins(ev.dur)} min</span>${st.s==='done'?'<span class="chip" style="background:var(--lime);color:var(--bg)">Läuft.</span>':''}</div><h1>${esc(ev.name)}</h1><p class="small muted">${nice(ev.date)}</p></div>`;
   if (ev.modified && st.s!=='done') h += modBanner(ev);
   if (ev.steps.length && isRun(ev.type) && st.s!=='done') h += swapRow(ev);
@@ -713,7 +713,14 @@ function render(){
   const V = { woche:viewWeek, detail:()=>viewDetail(id), form:viewForm, workouts:viewWorkouts, gen:viewGenerated, bib:()=>viewLibrary(id), ziel:viewGoal, planvorschau:viewPlanPreview, coach:viewCoach, coachset:viewCoachSettings };
   root.innerHTML = `<main class="app">${(V[r]||viewToday)()}</main>`;
 }
-addEventListener('hashchange', ()=>{ closeSheet(); window.scrollTo(0,0); render(); });
+// Zurück führt zur Ansicht, aus der man kam (inkl. Scrollposition)
+let BACK = { hash:'#heute', y:0 };
+addEventListener('hashchange', e => {
+  const from = '#' + (String(e.oldURL).split('#')[1] || 'heute'), y = scrollY;
+  if (!/^#detail-/.test(from)) BACK = { hash:from, y };
+  closeSheet(); window.scrollTo(0,0); render();
+  if (location.hash === BACK.hash && BACK.y) requestAnimationFrame(() => scrollTo(0, BACK.y));
+});
 function loginView(msg){
   return `<main class="app" style="justify-content:center;min-height:90vh">
     <div class="logo" style="font-size:32px;justify-content:center"><span>ON</span><span class="tog off" style="width:52px;height:30px;padding:4px"><i style="width:22px;height:22px"></i></span><span>TRACK</span></div>
