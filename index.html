@@ -1523,8 +1523,57 @@ function weekBlock(mon){
   }
   return h;
 }
+/* ---------- Monatsansicht ---------- */
+const MON_DE = ['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+let PV_MONTH = TODAY.slice(0, 7);
+function firstWord(name){
+  const w = String(name || '').replace(/^(On\.?\s?Track|IntervalCoach|Coach)\s*[·:\-–]\s*/i, '').split(/[\s·\-–,(]+/).filter(Boolean);
+  return w[0] || '';
+}
+function monthTile({ type, word, tss, col, done, id }){
+  const ico = sportIcon(type).replace('width="20" height="20"', 'width="11" height="11"').replace('stroke-width="2.2"', 'stroke-width="2.6"');
+  const inner = `<span style="display:flex;align-items:center;justify-content:space-between;gap:2px"><span style="display:flex;color:${done ? 'var(--lime)' : 'var(--lilac)'}">${ico}</span><span style="color:var(--lilac)">${tss != null ? Math.round(tss) : '–'}</span></span><b style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.2px">${esc(word)}</b>`;
+  const st = `display:flex;flex-direction:column;gap:1px;border-left:3px solid ${col};border-radius:4px;padding:2px 2px 2px 3px;font-size:9.5px;line-height:1.2;text-align:left;color:var(--text);background:${done ? 'rgba(215,255,61,.2)' : 'var(--bg)'};min-width:0;text-decoration:none`;
+  return id != null ? `<a href="#detail-${id}" style="${st}">${inner}</a>` : `<div style="${st}">${inner}</div>`;
+}
+function monthView(){
+  const [Y, M] = PV_MONTH.split('-').map(Number);
+  const first = `${PV_MONTH}-01`, last = addDays(`${Y + (M === 12 ? 1 : 0)}-${String(M === 12 ? 1 : M + 1).padStart(2, '0')}-01`, -1);
+  const evs = plan();
+  let h = `<div class="row" style="align-items:center"><button data-act="pvm" data-v="-1" aria-label="Voriger Monat" style="background:none;border:none;color:var(--text);font-size:26px;padding:4px 12px;cursor:pointer">‹</button><h2 style="font-size:18px">${MON_DE[M - 1]} ${Y}</h2><button data-act="pvm" data-v="1" aria-label="Nächster Monat" style="background:none;border:none;color:var(--text);font-size:26px;padding:4px 12px;cursor:pointer">›</button></div>`;
+  h += `<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px">${['Mo','Di','Mi','Do','Fr','Sa','So'].map(d => `<span class="small muted" style="text-align:center;font-size:11px">${d}</span>`).join('')}</div>`;
+  for (let mon = monday(first); mon <= last; mon = addDays(mon, 7)){
+    let runs = 0, tss = 0;
+    h += `<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin-top:3px">`;
+    for (let i = 0; i < 7; i++){
+      const d = addDays(mon, i), out = d < first || d > last;
+      const tiles = [], used = new Set();
+      for (const ev of evs.filter(e => e.date === d)){
+        const st = statusOf(ev); if (st.act) used.add(st.act);
+        const t = st.s === 'done' && st.act ? (st.act.icu_training_load ?? ev.load) : ev.load;
+        tiles.push(monthTile({ type:ev.type, word:firstWord(ev.name), tss:t, col:ev.cat.col, done:st.s === 'done', id:ev.id }));
+        if (isRun(ev.type) && st.s !== 'missed') runs++; if (st.s !== 'missed') tss += t || 0;
+      }
+      for (const a of activitiesOn(d).filter(a => !used.has(a))){
+        tiles.push(monthTile({ type:a.type, word: isRun(a.type) ? firstWord(a.name) || 'Lauf' : (SPORT_DE[a.type] || firstWord(a.name)), tss:a.icu_training_load, col:'var(--line)', done:true }));
+        if (isRun(a.type)) runs++; tss += a.icu_training_load || 0;
+      }
+      const more = tiles.length > 2 ? `<span style="font-size:9.5px;color:var(--lilac);text-align:center">+${tiles.length - 2}</span>` : '';
+      const today = d === TODAY;
+      h += `<div style="background:var(--bg2);border-radius:8px;min-height:66px;padding:2px;display:flex;flex-direction:column;gap:2px;min-width:0;${out ? 'opacity:.38;' : ''}${today ? 'outline:1.5px solid var(--lime);' : ''}"><span style="font-size:10.5px;color:${today ? 'var(--lime)' : 'var(--lilac)'};font-weight:${today ? 700 : 400};padding-left:2px">${parseD(d).getUTCDate()}</span>${tiles.slice(0, 2).join('')}${more}</div>`;
+    }
+    h += `</div>`;
+    if (runs || tss) h += `<p class="small muted" style="text-align:right;font-size:11px;margin:3px 2px 0">${runs ? `${runs} ${runs === 1 ? 'Lauf' : 'Läufe'} · ` : ''}TSS ${Math.round(tss)}</p>`;
+  }
+  h += `<p class="small muted" style="margin-top:8px;line-height:1.45">Grün hinterlegt heißt erledigt, der Streifen zeigt die Intensität. Tippen öffnet das Training.</p>`;
+  return h;
+}
 function viewWeek(){
   let h = topBar();
+  const mode = ST.planView === 'month' ? 'month' : 'week';
+  const seg = (v, t) => `<button data-act="pview" data-v="${v}" aria-pressed="${mode === v}" style="border:none;border-radius:10px;padding:9px 0;font:inherit;font-weight:${mode === v ? 700 : 400};cursor:pointer;background:${mode === v ? 'var(--lime)' : 'transparent'};color:${mode === v ? 'var(--bg)' : 'var(--lilac)'}">${t}</button>`;
+  h += `<div role="group" aria-label="Ansicht" style="display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--bg2);border-radius:13px;padding:4px">${seg('week', 'Woche')}${seg('month', 'Monat')}</div>`;
+  if (mode === 'month') return h + `<section class="list" style="gap:4px">${monthView()}</section>` + navBar('woche');
   h += `<a href="#ziel" class="btn lime" style="display:flex;align-items:center;justify-content:center;gap:10px;text-decoration:none;height:56px;font-family:var(--display);font-weight:900;font-size:15px;letter-spacing:.5px;text-transform:uppercase"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Neuen Plan erstellen</a>`;
   h += `<p class="small muted" style="text-align:center">Kurz tippen für Details · lange drücken zum Verschieben</p>`;
   const thisMon = monday(TODAY), end = lastPlanDate();
@@ -1638,6 +1687,8 @@ document.addEventListener('click', e => { if (DRAG.justDragged && e.target.close
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   if (b.dataset.act === 'prevweek'){ showPrevWeek = true; render(); }
+  if (b.dataset.act === 'pview'){ ST.planView = b.dataset.v; save(); render(); }
+  if (b.dataset.act === 'pvm'){ const [y, m] = PV_MONTH.split('-').map(Number), n = new Date(Date.UTC(y, m - 1 + +b.dataset.v, 1)); PV_MONTH = n.toISOString().slice(0, 7); render(); }
   if (b.dataset.act === 'dragno') closeSheet();
   if (b.dataset.act === 'dragyes'){
     const { id, d } = b.dataset; const ev = plan().find(v => String(v.id) === id);
