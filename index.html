@@ -1543,7 +1543,6 @@ function monthView(){
   let h = `<div class="row" style="align-items:center"><button data-act="pvm" data-v="-1" aria-label="Voriger Monat" style="background:none;border:none;color:var(--text);font-size:26px;padding:4px 12px;cursor:pointer">‹</button><h2 style="font-size:18px">${MON_DE[M - 1]} ${Y}</h2><button data-act="pvm" data-v="1" aria-label="Nächster Monat" style="background:none;border:none;color:var(--text);font-size:26px;padding:4px 12px;cursor:pointer">›</button></div>`;
   h += `<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px">${['Mo','Di','Mi','Do','Fr','Sa','So'].map(d => `<span class="small muted" style="text-align:center;font-size:11px">${d}</span>`).join('')}</div>`;
   for (let mon = monday(first); mon <= last; mon = addDays(mon, 7)){
-    let runs = 0, tss = 0;
     h += `<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;margin-top:3px">`;
     for (let i = 0; i < 7; i++){
       const d = addDays(mon, i), out = d < first || d > last;
@@ -1552,29 +1551,35 @@ function monthView(){
         const st = statusOf(ev); if (st.act) used.add(st.act);
         const t = st.s === 'done' && st.act ? (st.act.icu_training_load ?? ev.load) : ev.load;
         tiles.push(monthTile({ type:ev.type, word:firstWord(ev.name), tss:t, col:ev.cat.col, done:st.s === 'done', id:ev.id }));
-        if (isRun(ev.type) && st.s !== 'missed') runs++; if (st.s !== 'missed') tss += t || 0;
       }
       for (const a of activitiesOn(d).filter(a => !used.has(a))){
         tiles.push(monthTile({ type:a.type, word: isRun(a.type) ? firstWord(a.name) || 'Lauf' : (SPORT_DE[a.type] || firstWord(a.name)), tss:a.icu_training_load, col:'var(--line)', done:true }));
-        if (isRun(a.type)) runs++; tss += a.icu_training_load || 0;
       }
       const more = tiles.length > 2 ? `<span style="font-size:9.5px;color:var(--lilac);text-align:center">+${tiles.length - 2}</span>` : '';
       const today = d === TODAY;
       h += `<div style="background:var(--bg2);border-radius:8px;min-height:66px;padding:2px;display:flex;flex-direction:column;gap:2px;min-width:0;${out ? 'opacity:.38;' : ''}${today ? 'outline:1.5px solid var(--lime);' : ''}"><span style="font-size:10.5px;color:${today ? 'var(--lime)' : 'var(--lilac)'};font-weight:${today ? 700 : 400};padding-left:2px">${parseD(d).getUTCDate()}</span>${tiles.slice(0, 2).join('')}${more}</div>`;
     }
     h += `</div>`;
-    if (runs || tss) h += `<p class="small muted" style="text-align:right;font-size:11px;margin:3px 2px 0">${runs ? `${runs} ${runs === 1 ? 'Lauf' : 'Läufe'} · ` : ''}TSS ${Math.round(tss)}</p>`;
+    // Wochenbelastung wie in der Wochenansicht: erledigt von geplant, künftig nur geplant
+    const wi = weekInfo(mon), cur = mon === monday(TODAY), past = mon <= TODAY;
+    if (wi.planned || wi.done){
+      const lab = cur ? '<span style="color:var(--lime);font-weight:700">Diese Woche</span>' : past ? 'Erledigt' : 'Geplant';
+      const val = past ? `<b style="color:var(--text)">${wi.done}</b>${wi.planned ? ` von ${wi.planned}` : ''}` : `<b style="color:var(--text)">${wi.planned}</b>`;
+      h += `<div class="row small muted" style="font-size:11px;margin:4px 2px 0"><span>${lab}</span><span>${val}</span></div>`;
+      if (past && wi.planned) h += `<div class="bar" style="margin:3px 2px 8px;height:4px"><i style="width:${Math.min(100, Math.round(wi.done / wi.planned * 100))}%"></i></div>`;
+      else h += `<div style="height:6px"></div>`;
+    }
   }
   h += `<p class="small muted" style="margin-top:8px;line-height:1.45">Grün hinterlegt heißt erledigt, der Streifen zeigt die Intensität. Tippen öffnet das Training.</p>`;
   return h;
 }
 function viewWeek(){
   let h = topBar();
+  h += `<a href="#ziel" class="btn lime" style="display:flex;align-items:center;justify-content:center;gap:10px;text-decoration:none;height:46px;font-family:var(--display);font-weight:900;font-size:15px;letter-spacing:.5px;text-transform:uppercase"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Neuen Plan erstellen</a>`;
   const mode = ST.planView === 'month' ? 'month' : 'week';
   const seg = (v, t) => `<button data-act="pview" data-v="${v}" aria-pressed="${mode === v}" style="border:none;border-radius:10px;padding:9px 0;font:inherit;font-weight:${mode === v ? 700 : 400};cursor:pointer;background:${mode === v ? 'var(--lime)' : 'transparent'};color:${mode === v ? 'var(--bg)' : 'var(--lilac)'}">${t}</button>`;
   h += `<div role="group" aria-label="Ansicht" style="display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--bg2);border-radius:13px;padding:4px">${seg('week', 'Woche')}${seg('month', 'Monat')}</div>`;
   if (mode === 'month') return h + `<section class="list" style="gap:4px">${monthView()}</section>` + navBar('woche');
-  h += `<a href="#ziel" class="btn lime" style="display:flex;align-items:center;justify-content:center;gap:10px;text-decoration:none;height:56px;font-family:var(--display);font-weight:900;font-size:15px;letter-spacing:.5px;text-transform:uppercase"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Neuen Plan erstellen</a>`;
   h += `<p class="small muted" style="text-align:center">Kurz tippen für Details · lange drücken zum Verschieben</p>`;
   const thisMon = monday(TODAY), end = lastPlanDate();
   h += `<section class="list">`;
