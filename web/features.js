@@ -326,6 +326,13 @@ const LIB = [
   { id:'SPD-1', cat:'speed', name:'Steigerungen', desc:'Lockerer Lauf mit 20-s-Steigerungen bis knapp unter Sprint.', wu:15, cd:10, main:l=>[rep([6,8,10][l],[st(1/3,115,125,'Steigerung'), JOG(1.5)])] },
   { id:'SPD-2', cat:'speed', name:'Tempohärte 8 × 30 s', desc:'Schnelle 30-s-Abschnitte mit voller Erholung. Sauber laufen statt verkrampfen.', wu:15, cd:10, main:l=>[rep([6,8,10][l],[st(0.5,118,125,'Schnell'), JOG(2)])] },
   { id:'SPD-3', cat:'speed', name:'Neuromuskuläre Sprints', desc:'Ganz kurze, maximale Sprints. Volle Pausen, Qualität vor Menge.', wu:15, cd:10, main:l=>[rep([6,8,10][l],[st(1/6,130,145,'Sprint'), JOG(2)])] },
+  { id:'SCH-7', cat:'schwelle', name:'Drop Set', desc:'Erst eine schnelle Minute, dann direkt in die Schwelle. Du lernst, nach einem Antritt das Tempo kontrolliert zu halten.', wu:15, cd:10, main:l=>[rep([3,4,5][l],[st(1,105,110,'Schnell'), st(3,99,103,'Schwelle'), JOG(2)])] },
+  { id:'SCH-8', cat:'schwelle', name:'Drop Down', desc:'Immer kürzere Abschnitte, die letzten schneller als Schwelle. Etwa 1200, 1000, 800, 600 und 400 m.', wu:15, cd:10, main:l=>{
+    const L = [[[5.5,101],[4.5,101],[3.5,107]], [[5.5,101],[4.5,101],[3.5,107],[2.5,108]], [[5.5,101],[4.5,101],[3.5,107],[2.5,108],[1.75,110]]][l];
+    return L.flatMap(([m, p], i) => [st(m, p - 2, p + 2, p > 104 ? 'Schnell' : 'Schwelle'), ...(i < L.length - 1 ? [JOG(2)] : [])]);
+  } },
+  { id:'VO2-7', cat:'vo2', name:'10 × 1 min', desc:'Kurze VO2max-Reize mit gleich langer Trabpause. Sanfter Einstieg in hartes Tempo.', wu:15, cd:10, main:l=>[rep([8,10,12][l],[st(1,108,114,'Schnell'), JOG(1)])] },
+  { id:'VO2-8', cat:'vo2', name:'400er', desc:'Der Bahn-Klassiker: je etwa 400 m zügig, eine Minute traben. Gleichmäßig laufen, der letzte so schnell wie der erste.', wu:15, cd:10, main:l=>[rep([6,8,10][l],[st(1.75,109,113,'400 m'), JOG(1)])] },
   { id:'WET-1', cat:'wettkampf', name:'Vorbelastung', desc:'Am Tag vor dem Rennen: kurz locker mit ein paar Abschnitten im Renntempo.', wu:10, cd:5, main:l=>[rep([3,4,4][l],[st(1,100,104,'Renntempo'), JOG(1.5)])] },
   { id:'WET-2', cat:'wettkampf', name:'10-km-Renntempo', desc:'Längere Abschnitte im Renntempo für das Gefühl.', wu:15, cd:10, main:l=>[rep([2,3,4][l],[st(8,100,103,'Renntempo'), JOG(2.5)])] },
   { id:'WET-3', cat:'wettkampf', name:'Halbmarathon-Tempo', desc:'Lange Blöcke im HM-Renntempo, kontrolliert und gleichmäßig.', wu:15, cd:10, main:l=>[rep([2,3,3][l],[st([10,12,15][l],95,99,'HM-Tempo'), JOG(3)])] },
