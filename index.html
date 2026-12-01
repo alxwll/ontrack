@@ -2368,7 +2368,7 @@ let WXFB_OPEN = null;
 function wxFeedbackHTML(ev, D, H){
   const O = wxOutfit(D, H, ev);
   const f = ST.wxfb[ev.id] || {};
-  const open = WXFB_OPEN === String(ev.id) || f.top || f.bottom;
+  const open = WXFB_OPEN === String(ev.id) || f.top || f.bottom || f.note;
   const lab = t => `<span class="small" style="letter-spacing:.06em;color:var(--lilac);font-weight:700;font-size:11px">${t}</span>`;
   let h = `<section style="background:var(--bg2);border-radius:20px;padding:16px;display:flex;flex-direction:column;gap:10px">${lab('KLEIDUNG-TIPP')}`;
   h += `<div style="display:flex;flex-wrap:wrap;gap:6px">${O.items.map(x => `<span style="background:var(--bg);border-radius:99px;padding:6px 11px;font-size:13px;color:var(--soft)">${esc(x)}</span>`).join('')}</div>`;
@@ -2378,18 +2378,27 @@ function wxFeedbackHTML(ev, D, H){
     const row = (k, name) => `<div style="display:flex;align-items:center;gap:8px"><span class="small" style="width:44px">${name}</span><div style="flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:var(--bg);border-radius:12px;padding:3px">${[[-1,'Zu kalt'],[0,'Passte'],[1,'Zu warm']].map(([v, t]) => { const on = (f[k] || 0) === v; return `<button data-act="wxfb" data-id="${ev.id}" data-k="${k}" data-v="${v}" aria-pressed="${on}" style="border:none;border-radius:9px;padding:8px 0;font:inherit;font-size:13px;cursor:pointer;background:${on ? (v ? 'var(--lime)' : 'var(--line)') : 'transparent'};color:${on && v ? 'var(--bg)' : 'var(--text)'};font-weight:${on ? 700 : 400}">${t}</button>`; }).join('')}</div></div>`;
     h += row('top', 'Oben') + row('bottom', 'Unten');
     h += `<p class="small muted" style="line-height:1.5">${f.top || f.bottom ? 'Gemerkt. Ab der zweiten gleichen Rückmeldung ändern sich die Tipps spürbar.' : 'Oben zählen auch Handschuhe, Mütze und Jacke.'}</p>`;
+    h += `<textarea id="wxnote" rows="2" placeholder="Was hast du getragen, was war zu viel oder zu wenig?" style="width:100%;box-sizing:border-box;background:var(--bg);color:var(--text);border:none;border-radius:12px;padding:10px;font:inherit;font-size:14px;resize:vertical">${esc(f.note || '')}</textarea><button class="chip" data-act="wxnote" data-id="${ev.id}" style="align-self:flex-end;color:var(--lime)">Notiz speichern</button>`;
   }
   return h + `</section>`;
 }
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const a = b.dataset.act, y = scrollY;
+  if (a === 'wxnote'){
+    const ev = plan().find(x => String(x.id) === String(b.dataset.id)); if (!ev) return;
+    const v = (document.getElementById('wxnote') || {}).value || '';
+    const f = ST.wxfb[ev.id] || { date:ev.date }; f.date = ev.date;
+    if (v.trim()) f.note = v.trim().slice(0, 500); else delete f.note;
+    if (!f.top && !f.bottom && !f.note) delete ST.wxfb[ev.id]; else ST.wxfb[ev.id] = f;
+    save(); toast('Notiz gespeichert'); render(); scrollTo(0, y);
+  }
   if (a === 'wxfbopen'){ WXFB_OPEN = String(b.dataset.id); render(); scrollTo(0, y); }
   if (a === 'wxfb'){
     const ev = plan().find(x => String(x.id) === String(b.dataset.id)); if (!ev) return;
     const f = ST.wxfb[ev.id] || { date:ev.date };
     f[b.dataset.k] = +b.dataset.v; f.date = ev.date;
-    if (!f.top && !f.bottom) delete ST.wxfb[ev.id]; else ST.wxfb[ev.id] = f;
+    if (!f.top && !f.bottom && !f.note) delete ST.wxfb[ev.id]; else ST.wxfb[ev.id] = f;
     WXFB_OPEN = String(ev.id); save(); render(); scrollTo(0, y);
   }
 });
@@ -2503,58 +2512,75 @@ function wxRun(D, H, durMin){
 }
 // Kleiderregeln nach Alex' Schrank und Schwellen
 function wxOutfit(D, H, ev, offs, plain){
-  // Regeln aus „Mein Lauf-Kleiderschrank“ (Stand 26.11.2026)
+  // Regeln aus „OnTrack-Kleidungslogik“ (Stand 01.12.2026)
   offs = offs || wxOffsets(ev.date);
   const R = wxRun(D, H, ev.dur / 60);
-  const hard = !!(ev.cat && ev.cat.hard), long = ev.dur >= 4500;
+  const hard = !!(ev.cat && ev.cat.hard), long = ev.dur >= 4500, short = ev.dur <= 2700;
   const codeMid = D.code[Math.round(Math.min(23, (H + R.E) / 2))] || 0;
   const damp = (codeMid >= 45 && codeMid <= 57);
-  // Wetter-Korrekturen: Sonne wärmer, Wind und Feuchte kälter
-  const corr = (R.sunny ? 2.5 : 0) - (R.wind >= 25 ? 5 : R.wind >= 15 ? 3 : 0) - (damp ? 2 : 0);
+  const windy = R.wind >= 15;
+  // Wetter-Korrekturen vor der Stufenwahl: Sonne wärmer, Wind und Feuchte kälter
+  const corr = (R.sunny ? 2.5 : 0) - (R.wind >= 25 ? 5 : windy ? 3 : 0) - (damp ? 2 : 0);
   const te = R.t0 + corr;
-  // Intensität: harte Einheiten eine Stufe leichter, lockere und lange eine Stufe wärmer
-  const intens = hard ? 4 : -2;
-  const tt = te + intens + offs.top, tl = te + intens + offs.bottom;
+  // Intensität: locker/lang eine Stufe wärmer. Hart oben nur eine halbe Stufe leichter
+  // (01.12.: eine volle Stufe war bei Intervallen mit Trabpausen zu viel), Beine eine ganze.
+  const tt = te + (hard ? 1.5 : -2) + offs.top, tl = te + (hard ? 4 : -2) + offs.bottom;
   const tx = te + offs.top;            // Hände, Kopf, Hals: Intensität zählt kaum
   const tf = te + offs.bottom;         // Füße
-  const it = [];
-  const jacketAt = hard ? 1 : 2;
+  const it = [], top = [];
   let winterJacket = false, vest = false;
-  if (tt >= 15) it.push('Kurzarm-Shirt');
-  else if (tt >= 11) it.push('Dünner Longsleeve');
-  else if (tt >= 6) it.push('Dicker Longsleeve');
-  else if (tt > jacketAt){ it.push('Base Layer', 'Dicker Longsleeve'); if (!(hard && R.t0 >= 3)) vest = true; }
-  else if (tt >= -2){ it.push('Base Layer', 'Winterjacke'); winterJacket = true; }
-  else { it.push('Dicker Longsleeve', 'Winterjacke'); winterJacket = true; }
-  if (tl >= 15) it.push('Kurze Hose');
+  // Oberkörper nach Stufen; äußere Schicht: erst Weste, dann Winterjacke mit dünnem Longsleeve
+  if (tt >= 15) top.push('Kurzarm-Shirt');
+  else if (tt >= 11){ top.push('Dünner Longsleeve'); if (windy) vest = true; }
+  else if (tt >= 6){ top.push('Dicker Longsleeve'); if (R.wind >= 12) vest = true; }
+  else if (tt > (hard ? 0 : 2)){ top.push('Base Layer', 'Dicker Longsleeve'); vest = true; }
+  else if (tt >= -2){ top.push(tt <= 0 ? 'Merino-Baselayer' : 'Base Layer', 'Dünner Longsleeve', 'Winterjacke'); winterJacket = true; }
+  else { top.push('Merino-Baselayer', 'Dicker Longsleeve', 'Winterjacke'); winterJacket = true; }
+  // Nässe: Windjacke nur bei Niesel oder kurzen Läufen, Regenjacke nur bei richtigem Regen und kurz
+  let jacket = '';
+  if (!winterJacket && R.wet >= 10){
+    if (!R.drizzle && short){ jacket = 'regen'; vest = false; top.push('Regenjacke'); }
+    else if (R.drizzle || short){ jacket = 'rain'; vest = false; top.push('Windjacke'); }
+    else jacket = 'nass';
+  } else if (vest && R.wind >= 12) jacket = 'vest';
+  if (vest) top.push('Windweste');
+  it.push(...top);
+  const shortsOk = !damp && !windy && R.wet < 10;
+  if (tl >= 15 || (tl >= 11 && shortsOk)) it.push('Kurze Hose');
   else if (tl >= 10) it.push('Dünne Tights');
   else if (tl > 2) it.push('Mittlere Tights');
   else if (tl >= -2) it.push('Thermo-Tights');
   else it.push('Thermo-Tights, dünne Tights darunter');
-  // Regen braucht Ärmel: Windjacke. Wind: Weste, bei starkem Wind und Kälte entscheidest du
-  let jacket = '';
-  if (!winterJacket && R.wet >= 10){ jacket = 'rain'; vest = false; it.push('Windjacke'); }
-  else if (!winterJacket && R.wind >= 12 && tt < 15){
-    if (R.wind >= 25 && tt < 6){ jacket = 'pick'; vest = false; it.push('Windweste oder Windjacke'); }
-    else { jacket = 'vest'; vest = true; }
-  }
-  if (vest) it.push('Windweste');
-  if (tx < 6) it.push('Mittlere Handschuhe'); else if (tx <= 10) it.push('Dünne Handschuhe');
-  if (tt < 4) it.push('Mütze');
-  if (tx <= 2) it.push('Buff');
+  // Handschuhe: bei Intervallen dünne bis knapp über 0°, sonst mittlere unter 6°
+  if (hard ? tx < 1 : tx < 6) it.push('Mittlere Handschuhe'); else if (tx <= 10) it.push('Dünne Handschuhe');
+  if (tx <= 5) it.push('Mütze');
+  if (tx < -2) it.push('Buff über Mund und Nase'); else if (tx <= 2) it.push('Buff');
   if (tf <= 2) it.push('Thermo-Laufsocken'); else if (tf <= 5) it.push('Kompressionssocken');
   if (R.t0 >= 24 && R.sunny) it.push('Sonnencap');
+  else if (jacket === 'nass') it.push('Sonnencap gegen den Regen');
   if (R.darkStart || R.darkEnd) it.push('Stirnlampe');
+  it.push(hard ? 'Rebel v5' : 'Adrenaline GTS 25');
+  // Wärmepunkte nur zum Abgleich: gleich warme Alternative für den Oberkörper
+  const PTS = { 'Base Layer':1, 'Merino-Baselayer':2, 'Dünner Longsleeve':2, 'Dicker Longsleeve':3, 'Windweste':1, 'Winterjacke':4 };
+  const COMBOS = [['Dünner Longsleeve','Windweste'],['Base Layer','Dünner Longsleeve'],['Dicker Longsleeve'],['Base Layer','Dicker Longsleeve'],['Dicker Longsleeve','Windweste'],['Merino-Baselayer','Dünner Longsleeve'],['Base Layer','Dicker Longsleeve','Windweste'],['Merino-Baselayer','Dicker Longsleeve'],['Merino-Baselayer','Dünner Longsleeve','Windweste'],['Merino-Baselayer','Dicker Longsleeve','Windweste'],['Dünner Longsleeve','Winterjacke'],['Base Layer','Dünner Longsleeve','Winterjacke'],['Dicker Longsleeve','Winterjacke'],['Merino-Baselayer','Dünner Longsleeve','Winterjacke'],['Merino-Baselayer','Dicker Longsleeve','Winterjacke']];
+  const core = top.filter(x => x in PTS), sum = c => c.reduce((a, x) => a + PTS[x], 0);
+  let alt = null;
+  if (core.length && !jacket.match(/rain|regen/)){
+    const key = c => [...c].sort().join('|'), mine = key(core);
+    const cand = COMBOS.find(c => key(c) !== mine && sum(c) === sum(core) && c.includes('Winterjacke') === winterJacket && (!windy || c.includes('Windweste') || c.includes('Winterjacke')));
+    if (cand) alt = cand.join(' + ');
+  }
   // Begründung: Startwert, dann die zwei wichtigsten Änderungen unterwegs
   const T = x => `${Math.round(x)}°`;
   let why = `Um ${wxH(H)} sind es ${T(R.t0)}${Math.abs(corr) >= 2 ? `, mit ${[R.sunny && 'Sonne', R.wind >= 15 && 'Wind', damp && 'Feuchte'].filter(Boolean).join(' und ')} fühlt es sich an wie ${T(te)}` : ''}.`;
-  if (hard && te < 15) why += ' Die harten Abschnitte heizen dich auf, deshalb eine Stufe leichter, Hände und Hals trotzdem geschützt.';
+  if (hard && te < 15) why += ' Die harten Abschnitte heizen dich auf, deshalb etwas leichter, Hände, Hals und Rumpf trotzdem geschützt.';
   else if (!hard && te < 13) why += long ? ' Beim langen ruhigen Lauf wird dir kaum warm, deshalb eine Stufe wärmer.' : ' Locker erzeugst du wenig Wärme, deshalb eine Stufe wärmer.';
   const ex = [];
   if (R.wet >= 10){
     const fromStart = R.firstWet <= H + 0.05, toEnd = R.lastWet >= R.E - 0.05;
     const vb = R.drizzle ? 'nieselt' : 'regnet';
-    if (fromStart && toEnd) ex.push(R.drizzle ? 'Es nieselt fast den ganzen Lauf über, dafür ist die Windjacke genau richtig.' : 'Es regnet fast den ganzen Lauf über, die Windjacke hält nur leichten Regen ab.');
+    if (jacket === 'nass') ex.push('Für Wind- und Regenjacke ist der Lauf zu lang, beide stauen die Hitze. Lieber mit Weste nass werden.');
+    else if (fromStart && toEnd) ex.push(R.drizzle ? 'Es nieselt fast den ganzen Lauf über, dafür ist die Windjacke genau richtig.' : 'Es regnet fast den ganzen Lauf über, für die kurze Runde passt die Regenjacke.');
     else if (toEnd) ex.push(`Ab ${wxH(R.firstWet)} ${vb} es, die letzten ${R.wet} Minuten werden nass.`);
     else if (fromStart) ex.push(`Zu Beginn ${vb} es noch, bis etwa ${wxH(R.lastWet)}.`);
     else ex.push(`Zwischen ${wxHM(R.firstWet)} und ${wxHM(R.lastWet)} Uhr ${R.drizzle ? 'nieselt es' : 'zieht ein Schauer durch'}.`);
@@ -2567,7 +2593,6 @@ function wxOutfit(D, H, ev, offs, plain){
   if (hard && R.t0 < 0) ex.push('Unter 0° kühlt der Rebel schnell aus, die Thermosocken helfen.');
   const wtxt = `${Math.round(R.wind)} km/h aus ${wxDir(R.dirDeg)}`;
   if (jacket === 'vest') ex.push(`Gegen den Wind mit ${wtxt} reicht die Weste.`);
-  if (jacket === 'pick') ex.push(`Wind mit ${wtxt}: Weste oder Jacke, schau kurz raus und entscheide selbst.`);
   if (!plain && (offs.top || offs.bottom)){
     const base = wxOutfit(D, H, ev, { top:0, bottom:0 }, true).items.join('|');
     const chg = k => offs[k] && wxOutfit(D, H, ev, k === 'top' ? { top:offs.top, bottom:0 } : { top:0, bottom:offs.bottom }, true).items.join('|') !== base;
@@ -2575,8 +2600,7 @@ function wxOutfit(D, H, ev, offs, plain){
     const tx = [part('top', 'oben'), part('bottom', 'unten')].filter(Boolean).join(', ');
     if (tx) ex.unshift(`Nach deinen Rückmeldungen ${tx} als sonst.`);
   }
-  const pickFirst = ex.filter(x => /entscheide selbst/.test(x)).concat(ex.filter(x => !/entscheide selbst/.test(x)));
-  return { items:it, why: [why, ...pickFirst.slice(0, 2)].join(' '), R };
+  return { items:it, why: [why, ...ex.slice(0, 2)].join(' '), alt, R };
 }
 const WX_SLOT_ICON = {
   8:'<path d="M3 18h18M7 18a5 5 0 0 1 10 0M12 7v3M5.5 11.5l1.8 1.3M18.5 11.5l-1.8 1.3"/>',
@@ -2619,7 +2643,9 @@ function weatherHTML(ev, st){
   const O = wxOutfit(D, H, ev);
   h += `<section style="${card};gap:10px">${lab('KLEIDUNG')}`;
   h += `<div style="display:flex;flex-wrap:wrap;gap:6px">${O.items.map(x => / oder /.test(x) ? `<span style="border:1.5px dashed var(--lilac);border-radius:99px;padding:5px 10px;font-size:13px">${esc(x)}</span>` : `<span style="background:var(--bg);border-radius:99px;padding:6px 11px;font-size:13px">${esc(x)}</span>`).join('')}</div>`;
-  h += `<p class="small muted" style="line-height:1.5">${esc(O.why)}</p></section>`;
+  h += `<p class="small muted" style="line-height:1.5">${esc(O.why)}</p>`;
+  if (O.alt) h += `<p class="small" style="line-height:1.5;color:var(--lilac)">Gleich warm oben: ${esc(O.alt)}</p>`;
+  h += `</section>`;
   return h;
 }
 document.addEventListener('click', e => {
